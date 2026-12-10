@@ -1,0 +1,39 @@
+# API keys and secrets
+.env
+.env.*
+!.env.example
+
+# Python virtual environment
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Logs
+*.log
+
+# Local testing and backups
+installed_packages.txt
+requirements_backup.txt
+test_openrouter.py
+
+# Local ML models
+models/
+.cache/
+*.safetensors
+*.gguf
+
+# Frontend
+node_modules/
+dist/
+.vercel/
+
+# macOS
+.DS_Store
+
+# IDE
+.vscode/
+.idea/
