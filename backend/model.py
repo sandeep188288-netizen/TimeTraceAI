@@ -14,12 +14,12 @@ FORCE_BACKUP = os.getenv('FORCE_BACKUP_API', '0') == '1'
 
 raw_client = OpenAI(
     base_url=f'https://api.cloudflare.com/client/v4/accounts/{ACCOUNT_ID}/ai/v1',
-    api_key=API_TOKEN, timeout=90, max_retries=0,
+    api_key=API_TOKEN, timeout=60, max_retries=0,
 ) if ACCOUNT_ID and API_TOKEN else None
 
 backup_client = OpenAI(
     base_url='https://openrouter.ai/api/v1',
-    api_key=BACKUP_KEY, timeout=90, max_retries=0,
+    api_key=BACKUP_KEY, timeout=60, max_retries=0,
 ) if BACKUP_KEY else None
 
 
@@ -29,6 +29,8 @@ def run_with_fallback(operation):
         providers.append(('Cloudflare', raw_client, MODEL_NAME))
     if backup_client is not None:
         providers.append(('OpenRouter', backup_client, BACKUP_MODEL))
+        if BACKUP_MODEL != 'openrouter/free':
+            providers.append(('OpenRouter-free', backup_client, 'openrouter/free'))
     if not providers:
         raise RuntimeError('No enabled LLM provider. Check API keys and FORCE_BACKUP_API.')
 

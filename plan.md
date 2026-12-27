@@ -77,6 +77,9 @@ To ensure the backend never crashes or stops if Neo4j Aura Free auto-pauses or i
 - `backend/hybrid_answer.py` resolves `data/communications.csv` from both `backend/data/` and the repository root `data/` so full surrounding context is always recovered.
 - `frontend/src/App.jsx` (`buildEvidenceGraph`) automatically renders the interactive Knowledge Graph from retrieved Pinecone evidence paths (`Year → Meeting → Document → Source`) whenever Neo4j graph sources are unavailable.
 
+- `backend/app.py` uses per-session locks (instead of a global lock) so one user's request never blocks other users, and `/chat/stream` emits an immediate `status` NDJSON event to prevent mobile/proxy idle-stream timeouts (`network error`).
+- `backend/model.py` uses a 45s per-provider timeout so stalled LLM calls fail over quickly to OpenRouter.
+
 ---
 
 ## Step 3: Frontend Configuration

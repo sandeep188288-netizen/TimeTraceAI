@@ -253,8 +253,8 @@ Retrieved evidence:
         print("\n========== REVIEWED ANSWER ==========")
         print(reviewed)
     except Exception as error:
-        print("Evidence review failed:", error)
-        return NO_VERIFIED_ANSWER
+        print("Evidence review failed; falling back to structural citation check on draft:", error)
+        return filter_reviewed_answer(draft, sources)
     if not reviewed or reviewed == "INSUFFICIENT_EVIDENCE":
         return NO_VERIFIED_ANSWER
 

@@ -9,6 +9,7 @@ from hybrid_answer import agent
 
 from uuid import uuid4
 from threading import Lock
+from collections import defaultdict
 from contextlib import closing
 import json
 import os
@@ -38,8 +39,14 @@ app.add_middleware(
 )
 
 
-# Prevent simultaneous model requests
-lock = Lock()
+# Per-session lock so concurrent requests on different sessions never block each other.
+_session_locks = defaultdict(Lock)
+_locks_guard = Lock()
+
+
+def get_session_lock(session_id: str) -> Lock:
+    with _locks_guard:
+        return _session_locks[session_id]
 
 
 # Request model
@@ -78,7 +85,7 @@ def chat(request: ChatRequest):
 
     try:
 
-        with lock:
+        with get_session_lock(session_id):
 
             result = agent.invoke(
                 {
@@ -132,9 +139,15 @@ def chat_stream(request: ChatRequest):
         resolved_question = request.question
         answer = None
 
+        # Emit an immediate status event so proxies/mobile browsers keep the stream open.
+        yield encode({
+            "type": "status",
+            "message": "Processing request..."
+        })
+
         try:
 
-            with lock:
+            with get_session_lock(session_id):
 
                 with closing(agent.stream(
                     {
