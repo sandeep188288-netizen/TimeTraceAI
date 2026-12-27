@@ -97,7 +97,12 @@ def normalize_text(text):
 
 @lru_cache(maxsize=1)
 def original_documents():
-    path = Path(__file__).resolve().parent / "data" / "communications.csv"
+    base_dir = Path(__file__).resolve().parent
+    candidates = [
+        base_dir / "data" / "communications.csv",
+        base_dir.parent / "data" / "communications.csv",
+    ]
+    path = next((p for p in candidates if p.exists()), candidates[-1])
     try:
         with path.open(encoding="utf-8-sig", newline="") as file:
             rows = list(csv.DictReader(file))
@@ -318,7 +323,7 @@ def generate_answer(question, query=None, on_token=None, on_sources=None):
 
     prompt = template.format(
         vector_context="\n\n".join(vector_context),
-        graph_context="\n\n".join(graph_context),
+        graph_context="\n\n".join(graph_context) or "No graph evidence retrieved.",
         question=question
     )
 

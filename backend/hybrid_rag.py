@@ -1,5 +1,6 @@
 from rich import print
 from vector_db import vector_store
+from graph_db import get_graph
 from graph_rag import graph_search
 from query_parser import parse_query
 from concurrent.futures import ThreadPoolExecutor
@@ -56,6 +57,9 @@ def hybrid_search(question, query=None):
     def vector_search():
         start = perf_counter()
         results = []
+        neo4j_available = get_graph() is not None
+        per_year_k = 2 if neo4j_available else 4
+        no_year_k = 4 if neo4j_available else 6
 
         # Compute the embedding once and reuse it for each year.
         embedding = vector_store.embeddings.embed_query(search_question)
@@ -69,18 +73,25 @@ def hybrid_search(question, query=None):
 
                 docs = vector_store.similarity_search_by_vector(
                     embedding=embedding,
-                    k=2,
+                    k=per_year_k,
                     filter=filters
                 )
-                if policy_query and not docs:
-                    docs = vector_store.similarity_search_by_vector(
-                        embedding=embedding, k=2, filter={"year": {"$eq": year}}
+                if policy_query and len(docs) < per_year_k:
+                    extra_docs = vector_store.similarity_search_by_vector(
+                        embedding=embedding, k=per_year_k, filter={"year": {"$eq": year}}
                     )
+                    seen_content = {d.page_content for d in docs}
+                    for d in extra_docs:
+                        if d.page_content not in seen_content:
+                            docs.append(d)
+                            seen_content.add(d.page_content)
+                        if len(docs) >= per_year_k:
+                            break
                 results.extend(docs)
         else:
             results = vector_store.similarity_search_by_vector(
                 embedding=embedding,
-                k=4
+                k=no_year_k
             )
 
         print("Pinecone time:", round(perf_counter() - start, 2), "sec")
@@ -90,13 +101,17 @@ def hybrid_search(question, query=None):
         start = perf_counter()
         results = []
 
-        if query.topic:
-            for year in query.years:
-                matches = graph_search(graph_topic, year)
-                if not matches and graph_topic != topic:
-                    matches = graph_search(topic, year)
-                results.extend(matches)
-        print("Graph topic:", graph_topic)
+        try:
+            if query.topic:
+                for year in query.years:
+                    matches = graph_search(graph_topic, year)
+                    if not matches and graph_topic != topic:
+                        matches = graph_search(topic, year)
+                    results.extend(matches)
+            print("Graph topic:", graph_topic)
+        except Exception as error:
+            print(f"[yellow]Neo4j search skipped: {error}[/yellow]")
+            results = []
 
         print("Neo4j time:", round(perf_counter() - start, 2), "sec")
         return results

@@ -61,7 +61,7 @@ function openSource(messageId, sourceId) {
   }
 }
 
-// Build a view of the actual retrieved Neo4j paths, not LLM-generated facts.
+// Build a view of retrieved Neo4j paths, or fall back to retrieved Pinecone evidence paths.
 function buildEvidenceGraph(sources) {
   const levels = [[], [], [], []];
   const nodes = new Map();
@@ -85,27 +85,48 @@ function buildEvidenceGraph(sources) {
     if (!edges.has(key)) edges.set(key, { from, to });
   }
 
+  const hasNeo4j = sources.some(source => source.database === "Neo4j");
+
   for (const source of sources) {
-    if (source.database !== "Neo4j") continue;
+    if (hasNeo4j && source.database !== "Neo4j") continue;
     const date = source.meeting_date || "";
     const year = date.match(/^\d{4}(?=-)/)?.[0];
-    // A complete path must have the document identity and topic returned by Neo4j.
-    if (!year || !source.document_id || !source.topic) {
-      omitted++;
-      continue;
+
+    if (source.database === "Neo4j") {
+      // A complete Neo4j path must have the document identity and topic returned by Neo4j.
+      if (!year || !source.document_id || !source.topic) {
+        omitted++;
+        continue;
+      }
+      const y = addNode(0, year, year, source.id);
+      const m = addNode(1, date, date, source.id);
+      const d = addNode(2, source.document_id,
+        `${source.document_type || "Document"} · ${source.document_id}`, source.id);
+      const t = addNode(3, source.topic, source.topic, source.id);
+      addEdge(y, m);
+      addEdge(m, d);
+      addEdge(d, t);
+    } else {
+      // Fallback to Pinecone vector metadata when Neo4j is unavailable.
+      if (!year) {
+        omitted++;
+        continue;
+      }
+      const docType = source.document_type || "Document";
+      const docKey = `${docType}:${date}`;
+      const evidenceLabel = source.topic ? `${source.id} · ${source.topic}` : `${source.id} · ${docType}`;
+      const y = addNode(0, year, year, source.id);
+      const m = addNode(1, date, date, source.id);
+      const d = addNode(2, docKey, `${docType} · ${date}`, source.id);
+      const s = addNode(3, source.id, evidenceLabel, source.id);
+      addEdge(y, m);
+      addEdge(m, d);
+      addEdge(d, s);
     }
-    const y = addNode(0, year, year, source.id);
-    const m = addNode(1, date, date, source.id);
-    const d = addNode(2, source.document_id,
-      `${source.document_type || "Document"} · ${source.document_id}`, source.id);
-    const t = addNode(3, source.topic, source.topic, source.id);
-    addEdge(y, m);
-    addEdge(m, d);
-    addEdge(d, t);
   }
 
   for (const level of levels) level.sort((a, b) => a.label.localeCompare(b.label));
-  return { levels, edges: [...edges.values()], omitted };
+  return { levels, edges: [...edges.values()], omitted, hasNeo4j };
 }
 
 function buildEvidenceTimeline(sources) {
@@ -169,11 +190,14 @@ function EvidenceExplorer({ sources, messageId }) {
       {view === "graph" && (
         <div className="mt-3 space-y-3">
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Retrieved Neo4j paths only ({neoCount} graph sources). Select a node to inspect its evidence.
+            {graph.hasNeo4j
+              ? `Retrieved Neo4j paths (${neoCount} graph sources).`
+              : `Retrieved vector evidence paths (${sources.length} Pinecone sources).`}{" "}
+            Select a node to inspect its evidence.
             {graph.omitted > 0 && ` ${graph.omitted} incomplete paths omitted.`}
           </p>
           {positions.size === 0 ? (
-            <p className="rounded-lg bg-slate-100 p-3 text-sm dark:bg-slate-800">No complete Neo4j paths retrieved for this answer. The timeline may still contain vector evidence.</p>
+            <p className="rounded-lg bg-slate-100 p-3 text-sm dark:bg-slate-800">No complete graph paths retrieved for this answer. The timeline may still contain vector evidence.</p>
           ) : (
             <>
               <div className="max-h-110 overflow-auto rounded-lg border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-[#0b101b]">
