@@ -10,6 +10,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.config import get_stream_writer
 from query_parser import structured_create, QueryInfo
 from time import perf_counter
+import os
 import re
 import csv
 from pathlib import Path
@@ -262,7 +263,9 @@ Retrieved evidence:
 
 
 # Hybrid answer generation with the exact evidence used by the model.
-def generate_answer(question, query=None, on_token=None, on_sources=None):
+def generate_answer(question, query=None, on_token=None, on_sources=None, on_status=None):
+    if on_status is not None:
+        on_status("Searching historical evidence...")
     vectors, graphs = hybrid_search(question, query)
 
     vector_context = []
@@ -328,6 +331,8 @@ def generate_answer(question, query=None, on_token=None, on_sources=None):
     )
 
     start = perf_counter()
+    if on_status is not None:
+        on_status("Generating answer...")
     # Do not stream the unreviewed draft to the user.
     draft = ask_model(prompt)
     print("\n========== DRAFT ANSWER ==========")
@@ -337,9 +342,16 @@ def generate_answer(question, query=None, on_token=None, on_sources=None):
     for source in sources:
         print(source)
     print("LLM generation time:", round(perf_counter() - start, 2), "sec")
-    review_start = perf_counter()
-    answer = review_answer(question, draft, sources)
-    print("Evidence review time:", round(perf_counter() - review_start, 2), "sec")
+
+    if os.getenv("ENABLE_LLM_REVIEW", "0").strip().lower() in ("1", "true", "yes"):
+        if on_status is not None:
+            on_status("Reviewing citations...")
+        review_start = perf_counter()
+        answer = review_answer(question, draft, sources)
+        print("Evidence review time:", round(perf_counter() - review_start, 2), "sec")
+    else:
+        answer = filter_reviewed_answer(draft, sources)
+
     if on_token is not None:
         # Send the reviewed answer once; the existing done event still follows.
         on_token(answer)
@@ -360,7 +372,8 @@ def research_tool(
         question,
         query,
         on_token=lambda token: writer({"type": "token", "text": token}),
-        on_sources=lambda sources: writer({"type": "sources", "sources": sources})
+        on_sources=lambda sources: writer({"type": "sources", "sources": sources}),
+        on_status=lambda message: writer({"type": "status", "message": message})
     )
 
 
